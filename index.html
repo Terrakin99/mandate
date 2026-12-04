@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mandate — Agent Policy, Escalation & Audit Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span class="brand-name">Mandate</span>
+        <span class="brand-sub">Cross-Realm Agent Custody</span>
+      </div>
+
+      <div class="controls">
+        <label class="ctrl-group">
+          <span class="ctrl-label">Network</span>
+          <select id="networkSelect" aria-label="Network RPC">
+            <option value="onyx">Onyx Testnet (onyx-1)</option>
+            <option value="local">Local gnodev (127.0.0.1:26657)</option>
+          </select>
+        </label>
+
+        <label class="ctrl-group ctrl-realm">
+          <span class="ctrl-label">Realm</span>
+          <input id="realmInput" type="text" value="gno.land/r/nym-terrakin009/mandate" spellcheck="false" />
+        </label>
+
+        <button id="refreshBtn" class="btn btn-secondary" type="button">Sync</button>
+        <button id="adenaBtn" class="btn btn-primary" type="button">Connect Adena</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="status-strip" aria-label="Chain connection status">
+      <div class="status-left">
+        <span id="connDot" class="dot dot-idle"></span>
+        <span id="connText" class="mono">Connecting to RPC...</span>
+        <span id="sampleBadge" class="badge badge-warn hidden">Sample Preview — Realm not yet deployed on selected RPC</span>
+      </div>
+      <div class="status-right mono">
+        <span id="blockHeight">Block #—</span>
+        <span class="sep">·</span>
+        <span id="chainIdTag">onyx-1</span>
+        <span class="sep">·</span>
+        <a id="gnowebLink" href="https://onyx.testnets.gno.land/r/nym-terrakin009/mandate" target="_blank" rel="noopener">Open in gnoweb</a>
+      </div>
+    </section>
+
+    <section id="noticeBanner" class="notice hidden" role="status"></section>
+
+    <nav class="tabs" aria-label="Console views">
+      <button class="tab active" data-tab="inspector" type="button">Live Vault Inspector</button>
+      <button class="tab" data-tab="simulator" type="button">Policy Simulator</button>
+      <button class="tab" data-tab="builder" type="button">Transaction Builder</button>
+      <div class="tabs-right">
+        <button id="loadSampleBtn" class="btn btn-ghost hidden" type="button">View sample preview</button>
+        <button id="switchLocalBtn" class="btn btn-ghost hidden" type="button">Switch to Local gnodev</button>
+      </div>
+    </nav>
+
+    <!-- TAB 1: LIVE VAULT INSPECTOR -->
+    <section id="tab-inspector" class="panel">
+      <div class="kpi-row">
+        <article class="card kpi">
+          <div class="kpi-label">Protocol custody</div>
+          <div id="kpiCustody" class="kpi-value mono">—</div>
+        </article>
+        <article class="card kpi">
+          <div class="kpi-label">Active vaults</div>
+          <div id="kpiVaults" class="kpi-value mono">—</div>
+        </article>
+        <article class="card kpi">
+          <div class="kpi-label">Pending escalations</div>
+          <div id="kpiPending" class="kpi-value mono">—</div>
+        </article>
+        <article class="card kpi">
+          <div class="kpi-label">Audit receipts</div>
+          <div id="kpiAudits" class="kpi-value mono">—</div>
+        </article>
+      </div>
+
+      <div class="vault-bar card">
+        <div class="vault-bar-left">
+          <label class="inline-label" for="vaultSelect">Selected vault</label>
+          <select id="vaultSelect"></select>
+          <span id="vaultStatusBadge" class="badge badge-ok">ACTIVE</span>
+        </div>
+        <div class="vault-bar-meta mono">
+          <span id="vaultBalanceText">Balance: —</span>
+          <span class="sep">·</span>
+          <span id="vaultOwnerText">Owner: —</span>
+        </div>
+        <div class="vault-bar-actions">
+          <button id="freezeQuickBtn" class="btn btn-danger-outline" type="button">Emergency freeze</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>Agent mandates</h2>
+            <span id="mandateCountTag" class="mono muted">0 agents</span>
+          </div>
+          <div id="mandatesList" class="stack"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Escalation queue</h2>
+            <span id="queueCountTag" class="mono muted">0 items</span>
+          </div>
+          <div id="escalationsList" class="stack"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Immutable audit ledger</h2>
+          <div class="filter-row">
+            <select id="auditOutcomeFilter" aria-label="Filter audit by outcome">
+              <option value="">All outcomes</option>
+              <option value="ALLOW_INSTANT">ALLOW_INSTANT</option>
+              <option value="ESCALATE_PENDING">ESCALATE_PENDING</option>
+              <option value="DENY">DENY</option>
+              <option value="APPROVED_EXECUTED">APPROVED_EXECUTED</option>
+              <option value="ESCALATION_REJECTED">ESCALATION_REJECTED</option>
+              <option value="ADMIN_FREEZE">ADMIN_FREEZE</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Receipt</th>
+                <th>Block</th>
+                <th>Outcome</th>
+                <th>Reason</th>
+                <th>Actor</th>
+                <th>Recipient</th>
+                <th>Amount</th>
+                <th>Tag</th>
+                <th>Context</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: POLICY SIMULATOR -->
+    <section id="tab-simulator" class="panel hidden">
+      <div class="grid-2">
+        <form id="simForm" class="card form-card">
+          <div class="card-head">
+            <h2>Dry-run policy evaluation (vm/qeval)</h2>
+            <span class="mono muted">Zero gas</span>
+          </div>
+
+          <label class="field">
+            <span>Vault ID</span>
+            <input id="simVaultId" type="text" value="v1" required />
+          </label>
+          <label class="field">
+            <span>Agent address</span>
+            <input id="simAgent" type="text" class="mono" placeholder="g1..." required />
+          </label>
+          <label class="field">
+            <span>Recipient address</span>
+            <input id="simRecipient" type="text" class="mono" placeholder="g1..." required />
+          </label>
+          <div class="field-row">
+            <label class="field">
+              <span>Amount (ugnot)</span>
+              <input id="simAmount" type="number" min="1" step="1" value="250000" required />
+            </label>
+            <label class="field">
+              <span>Action tag</span>
+              <input id="simAction" type="text" value="ops_spend" required />
+            </label>
+          </div>
+          <div class="preset-row">
+            <span class="muted">Quick presets:</span>
+            <button type="button" class="chip" data-preset="instant">Instant (0.25 GNOT)</button>
+            <button type="button" class="chip" data-preset="escalate">Escalate (1.2 GNOT)</button>
+            <button type="button" class="chip" data-preset="rogue">Rogue (3.0 GNOT)</button>
+          </div>
+          <button class="btn btn-primary" type="submit">Run SimulateSpend</button>
+        </form>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Simulation verdict</h2>
+            <span id="simLatency" class="mono muted">—</span>
+          </div>
+          <div id="simResultBox" class="sim-empty">
+            Submit a spend request to evaluate against live on-chain vault and window state.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: TRANSACTION BUILDER -->
+    <section id="tab-builder" class="panel hidden">
+      <div class="grid-2">
+        <form id="txForm" class="card form-card">
+          <div class="card-head">
+            <h2>Transaction builder</h2>
+            <span class="mono muted">gnokey + Adena</span>
+          </div>
+
+          <label class="field">
+            <span>Contract method</span>
+            <select id="txMethod">
+              <option value="CreateVault">CreateVault(label)</option>
+              <option value="Deposit">Deposit(vaultID)</option>
+              <option value="IssueMandate">IssueMandate(...)</option>
+              <option value="ExecuteSpend">ExecuteSpend(vaultID, recipient, amount, actionTag, memo)</option>
+              <option value="ApproveEscalation">ApproveEscalation(vaultID, escID)</option>
+              <option value="RejectEscalation">RejectEscalation(vaultID, escID, note)</option>
+              <option value="EmergencyFreeze">EmergencyFreeze(vaultID)</option>
+              <option value="UnfreezeVault">UnfreezeVault(vaultID)</option>
+              <option value="Withdraw">Withdraw(vaultID, amount)</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Signer key name (for gnokey CLI)</span>
+            <input id="txKeyName" type="text" value="terrakin-onyx" />
+          </label>
+
+          <div id="txDynamicFields" class="stack-sm"></div>
+
+          <div class="btn-row">
+            <button id="copyCmdBtn" class="btn btn-secondary" type="button">Copy gnokey command</button>
+            <button id="execAdenaBtn" class="btn btn-primary" type="button">Execute in Adena</button>
+          </div>
+        </form>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Generated command &amp; payload</h2>
+            <span id="txCopyStatus" class="mono muted">Ready</span>
+          </div>
+          <pre id="gnokeyOutput" class="code-box mono"></pre>
+          <h3 class="subhead">Adena DoContract payload</h3>
+          <pre id="adenaOutput" class="code-box mono"></pre>
+          <div id="adenaTxResult" class="notice hidden"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

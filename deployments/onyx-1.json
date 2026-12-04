@@ -1,0 +1,40 @@
+﻿{
+  "chainId": "onyx-1",
+  "rpc": "https://rpc.onyx.testnets.gno.land:443",
+  "gnoweb": "https://onyx.testnets.gno.land",
+  "namespace": "nym-terrakin009",
+  "owner": "g1fmkr62s0wypgpn9fdztr6jtnl7rs2gwwdgqpfr",
+  "agent": "g1jsjk0am8wugqpspe5tr9nreqxk20f7h5z9am4y",
+  "deployedAt": "2026-12-04T15:54:36+07:00",
+  "txs": [
+    {
+      "step": "namereg",
+      "pkg": "gno.land/r/sys/namereg/v0",
+      "method": "Register(\"nym-terrakin009\")",
+      "height": 1615828,
+      "txHash": "ajF/lxSWAqa3YcIYwLJ3PYLwMpKEtZn9sIshkXrYYh4=",
+      "gasUsed": 36992133
+    },
+    {
+      "step": "addpkg",
+      "pkg": "gno.land/p/nym-terrakin009/policy",
+      "height": 1615830,
+      "txHash": "UAo+iByPDwPoL7wEwZJUBJwLUYV/p5KefIjqVevgskE=",
+      "gasUsed": 31988959
+    },
+    {
+      "step": "addpkg",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "height": 1615833,
+      "txHash": "OiUV5q7ZhtmTvefMuzdSzPRWT92Ph/h1RRjz8V9D9Jw=",
+      "gasUsed": 84874926
+    },
+    {
+      "step": "addpkg",
+      "pkg": "gno.land/r/nym-terrakin009/mandate_demo",
+      "height": 1615835,
+      "txHash": "IHYU6oyFPwX+rW4E3teq1ffGRwUSzvwLubdT2lqtna8=",
+      "gasUsed": 16098751
+    }
+  ]
+}

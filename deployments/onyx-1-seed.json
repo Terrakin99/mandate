@@ -1,0 +1,130 @@
+﻿{
+  "chainId": "onyx-1",
+  "rpc": "https://rpc.onyx.testnets.gno.land:443",
+  "namespace": "nym-terrakin009",
+  "owner": "g1fmkr62s0wypgpn9fdztr6jtnl7rs2gwwdgqpfr",
+  "agent": "g1jsjk0am8wugqpspe5tr9nreqxk20f7h5z9am4y",
+  "vaultId": "v1",
+  "seededAt": "2026-12-04T15:55:48+07:00",
+  "txs": [
+    {
+      "step": "FundAgentGas",
+      "caller": "owner",
+      "pkg": "bank",
+      "method": "send(25000000ugnot)",
+      "height": 1615846,
+      "txHash": "eFHUv5GHELqjIjfkXogXB1xnGasdxJ7SdQ1Kx6IOpYU=",
+      "result": "25000000ugnot"
+    },
+    {
+      "step": "CreateVault",
+      "caller": "owner",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "method": "CreateVault(\"Operations Treasury\")",
+      "send": "5000000ugnot",
+      "height": 1615848,
+      "txHash": "vp51wxE0QGOojoOz3uj2uVteh4vuVHfHEflWPaSgGts=",
+      "result": "v1"
+    },
+    {
+      "step": "IssueMandate",
+      "caller": "owner",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "method": "IssueMandate(v1, agent, \"Ops Runner Bot\", 500000, 2000000, 100, 2500000, owner, \"ops_spend,bounty_payout\", true, 0)",
+      "height": 1615849,
+      "txHash": "A9weRg4VlJbJahFBc2hwaR7V9kaTrCwhh3j1dbrf+jk=",
+      "result": "OK"
+    },
+    {
+      "step": "ExecuteSpend_Instant",
+      "caller": "agent",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "method": "ExecuteSpend(v1, owner, 250000, \"ops_spend\", \"Telemetry RPC node quota\")",
+      "height": 1615851,
+      "txHash": "J6dTq0UFhLuDRFHxTtAvLX/0qfUxMvynUwJ2M/rDXCQ=",
+      "result": "ALLOW_INSTANT:a3"
+    },
+    {
+      "step": "ExecuteSpend_RogueBlocked",
+      "caller": "agent",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "method": "ExecuteSpend(v1, owner, 3000000, \"ops_spend\", \"Unbounded transfer attempt\")",
+      "height": 1615852,
+      "txHash": "tgNBPhs/Kw6RibpBPD1cUXY3n6YW0kR/m5xboUJ4Yas=",
+      "result": "DENY:EXCEEDS_HARD_CAP"
+    },
+    {
+      "step": "ExecuteSpend_Escalate",
+      "caller": "agent",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "method": "ExecuteSpend(v1, owner, 1200000, \"ops_spend\", \"Security audit vendor invoice\")",
+      "height": 1615854,
+      "txHash": "9+GRcb0RXrm00sR1sUTcLhMPvX679TJvHlbwlXgZrpQ=",
+      "result": "ESCALATE_PENDING:e1"
+    },
+    {
+      "step": "ApproveEscalation",
+      "caller": "owner",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "method": "ApproveEscalation(v1, e1)",
+      "height": 1615856,
+      "txHash": "MB1H04h0kh8UJRqW31ns1dUDwXEmK5uJ5Y3/e9y6oh0=",
+      "result": "APPROVED:a6"
+    },
+    {
+      "step": "EmergencyFreeze",
+      "caller": "owner",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "method": "EmergencyFreeze(v1)",
+      "height": 1615858,
+      "txHash": "B5WUh6TBXgv+OWCsTtpGHIiA3nXOrUAblMGM9cR0bMg=",
+      "result": "VAULT_FROZEN"
+    },
+    {
+      "step": "ExecuteSpend_FrozenBlocked",
+      "caller": "agent",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "method": "ExecuteSpend(v1, owner, 100000, \"ops_spend\", \"Attempt during emergency freeze\")",
+      "height": 1615860,
+      "txHash": "UtnPwwiuVV5rnrDYBKvuxivkCR3d92czaguqJ4JHbbs=",
+      "result": "DENY:POLICY_FROZEN"
+    },
+    {
+      "step": "UnfreezeVault",
+      "caller": "owner",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "method": "UnfreezeVault(v1)",
+      "height": 1615862,
+      "txHash": "5bPWmvr2Ld1wrHhj9vmmiClbPdeTDrF0C+tAeKzVo6s=",
+      "result": "VAULT_UNFROZEN"
+    },
+    {
+      "step": "ExecuteSpend_PendingLeftOpen",
+      "caller": "agent",
+      "pkg": "gno.land/r/nym-terrakin009/mandate",
+      "method": "ExecuteSpend(v1, owner, 750000, \"ops_spend\", \"Indexer GPU cluster renewal\")",
+      "height": 1615864,
+      "txHash": "CggsjTRpr6YUzdBJ6+/dVj9eqeJqr/kSH+ZIKmjkkds=",
+      "result": "ESCALATE_PENDING:e2"
+    },
+    {
+      "step": "CreateBounty",
+      "caller": "owner",
+      "pkg": "gno.land/r/nym-terrakin009/mandate_demo",
+      "method": "CreateBounty(\"Verify ABCI Audit Indexer\", 300000, v1)",
+      "send": "300000ugnot",
+      "height": 1615866,
+      "txHash": "ISdRU4cQ2GqE3I5Yno2dbLhhFD9AHthqdQOlgZlGDVg=",
+      "result": "b1"
+    },
+    {
+      "step": "DisburseBounty",
+      "caller": "agent",
+      "pkg": "gno.land/r/nym-terrakin009/mandate_demo",
+      "method": "DisburseBounty(b1, owner)",
+      "height": 1615868,
+      "txHash": "C7nzZTT6TeiftKatDitaQU8WKzfEymHZ8DHpW9dnez0=",
+      "result": "a11"
+    }
+  ]
+}

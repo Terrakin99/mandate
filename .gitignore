@@ -1,0 +1,26 @@
+# Logs, local builds & OS clutter
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+demo/edge-profile/
+demo/frames/
+demo/*.png
+demo/*.webm
+demo/*_local.mp4
+deployments/*-local*.json
+deployments/dev*.json
+
+# Internal planning, submission drafts & machine-specific helper scripts
+PROGRESS.md
+DORAHACKS_SUBMISSION.md
+HANDOFF_PROMPT.md
+demo/test_results.txt
+scripts/env.ps1
+
+# Never commit keys, mnemonics, or env files
+.env
+.env.*
+*.key
+*.pem
+pass.txt

@@ -48,4 +48,17 @@ test('buildTxCommandFromAction generates valid gnokey calls', () => {
   const freezeCmd = buildTxCommandFromAction('freeze', { vault: 'v2' });
   assert.match(freezeCmd, /-func "EmergencyFreeze"/);
   assert.match(freezeCmd, /-args "v2"/);
+  assert.match(freezeCmd, /-chainid "gnoland-1"/);
+
+  const guardianCmd = buildTxCommandFromAction('set-guardian', { vault: 'v1', guardian: 'g1watch' });
+  assert.match(guardianCmd, /-func "SetGuardian"/);
+  assert.match(guardianCmd, /-args "g1watch"/);
+
+  const cancelCmd = buildTxCommandFromAction('cancel', { vault: 'v1', esc: 'e2' });
+  assert.match(cancelCmd, /-func "CancelEscalation"/);
+  assert.match(cancelCmd, /-args "e2"/);
+
+  const pruneCmd = buildTxCommandFromAction('prune-expired', { vault: 'v1', esc: 'e1' });
+  assert.match(pruneCmd, /-func "PruneExpiredEscalation"/);
+  assert.match(pruneCmd, /-args "e1"/);
 });

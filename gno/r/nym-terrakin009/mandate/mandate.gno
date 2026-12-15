@@ -10,10 +10,12 @@ import (
 	"chain/runtime"
 	"chain/runtime/unsafe"
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 
 	"gno.land/p/nt/avl/v0"
+	"gno.land/p/nt/seqid/v0"
 	"gno.land/p/nt/ufmt/v0"
 	"gno.land/p/nym-terrakin009/policy"
 )
@@ -28,6 +30,9 @@ var (
 	ErrMandateNotFound      = errors.New("mandate not found for agent")
 	ErrEscalationNotFound   = errors.New("escalation not found")
 	ErrEscalationResolved   = errors.New("escalation already resolved")
+	ErrEscalationExpired    = errors.New("escalation has expired")
+	ErrNotExpired           = errors.New("escalation has not expired yet")
+	ErrInvalidTTL           = errors.New("escalation TTL must be >= 0")
 	ErrCrossRealmCallerOnly = errors.New("AuthorizeAction must be called by another realm")
 	ErrInvalidAgentIdentity = errors.New("agent does not match origin caller or calling realm")
 )
@@ -53,15 +58,16 @@ func CreateVault(cur realm, label string) string {
 	h := runtime.ChainHeight()
 
 	v := &Vault{
-		ID:             vaultID,
-		Label:          cleanLabel,
-		Owner:          caller.Address(),
-		Balance:        sent,
-		TotalDeposited: sent,
-		CreatedHeight:  h,
-		Mandates:       avl.NewTree(),
-		Escalations:    avl.NewTree(),
-		AuditLog:       avl.NewTree(),
+		ID:                  vaultID,
+		Label:               cleanLabel,
+		Owner:               caller.Address(),
+		Balance:             sent,
+		TotalDeposited:      sent,
+		CreatedHeight:       h,
+		EscalationTTLBlocks: DefaultEscalationTTLBlocks,
+		Mandates:            avl.NewTree(),
+		Escalations:         avl.NewTree(),
+		AuditLog:            avl.NewTree(),
 	}
 
 	vaults.Set(vaultID, v)
@@ -96,7 +102,11 @@ func Deposit(cur realm, vaultID string) {
 	v.TotalDeposited = newDep
 
 	h := runtime.ChainHeight()
-	appendAudit(v, h, caller.Address(), cur.Address(), sent, "vault_deposit", "ADMIN_OK", "DEPOSIT", "owner deposit", "")
+	depMemo := "vault deposit"
+	if caller.Address() == v.Owner {
+		depMemo = "owner deposit"
+	}
+	appendAudit(v, h, caller.Address(), cur.Address(), sent, "vault_deposit", "ADMIN_OK", "DEPOSIT", depMemo, "")
 	chain.Emit("VaultFunded", "vault_id", vaultID, "sender", caller.Address().String(), "amount", strconv.FormatInt(sent, 10))
 }
 
@@ -223,19 +233,69 @@ func RevokeMandate(cur realm, vaultID string, agent address) {
 	chain.Emit("MandateRevoked", "vault_id", vaultID, "agent", agent.String())
 }
 
-// EmergencyFreeze triggers a 1-tx kill switch across all agents in the vault.
-func EmergencyFreeze(cur realm, vaultID string) {
+// SetGuardian assigns or clears an optional watchtower guardian address.
+// A guardian has strictly least-privilege pause authority: it may ONLY call
+// EmergencyFreeze and can never move funds, unfreeze, approve escalations,
+// or modify mandates. Pass an empty address ("") to clear the guardian.
+func SetGuardian(cur realm, vaultID string, guardian address) {
 	caller := cur.Previous()
 	v := mustGetVault(vaultID)
 	if caller.Address() != v.Owner {
+		panic(ErrUnauthorized)
+	}
+	if guardian != "" && !guardian.IsValid() {
+		panic("invalid guardian address")
+	}
+	v.Guardian = guardian
+	h := runtime.ChainHeight()
+
+	code := "GUARDIAN_UPDATED"
+	memo := "watchtower guardian set"
+	if guardian == "" {
+		code = "GUARDIAN_CLEARED"
+		memo = "watchtower guardian cleared"
+	}
+	appendAudit(v, h, caller.Address(), guardian, 0, "guardian_set", "ADMIN_OK", code, memo, "")
+	chain.Emit("GuardianUpdated", "vault_id", vaultID, "guardian", guardian.String())
+}
+
+// SetEscalationTTL configures the expiry window (in blocks) for new pending
+// escalations on this vault. Set 0 to disable expiry.
+func SetEscalationTTL(cur realm, vaultID string, ttlBlocks int64) {
+	caller := cur.Previous()
+	v := mustGetVault(vaultID)
+	if caller.Address() != v.Owner {
+		panic(ErrUnauthorized)
+	}
+	if ttlBlocks < 0 {
+		panic(ErrInvalidTTL)
+	}
+	v.EscalationTTLBlocks = ttlBlocks
+	h := runtime.ChainHeight()
+	appendAudit(v, h, caller.Address(), cur.Address(), ttlBlocks, "escalation_ttl", "ADMIN_OK", "TTL_UPDATED", "escalation TTL updated", "")
+	chain.Emit("EscalationTTLUpdated", "vault_id", vaultID, "ttl_blocks", strconv.FormatInt(ttlBlocks, 10))
+}
+
+// EmergencyFreeze triggers a 1-tx kill switch across all agents in the vault.
+// Callable by the vault owner OR the configured watchtower guardian.
+func EmergencyFreeze(cur realm, vaultID string) {
+	caller := cur.Previous()
+	v := mustGetVault(vaultID)
+	isOwner := caller.Address() == v.Owner
+	isGuardian := v.Guardian != "" && caller.Address() == v.Guardian
+	if !isOwner && !isGuardian {
 		panic(ErrUnauthorized)
 	}
 	v.Frozen = true
 	totalFrozenEvents++
 
 	h := runtime.ChainHeight()
-	appendAudit(v, h, caller.Address(), cur.Address(), 0, "emergency_freeze", "ADMIN_FREEZE", "VAULT_FROZEN", "kill switch activated", "")
-	chain.Emit("VaultFrozen", "vault_id", vaultID, "owner", caller.Address().String())
+	memo := "kill switch activated by owner"
+	if !isOwner {
+		memo = "kill switch activated by watchtower guardian"
+	}
+	appendAudit(v, h, caller.Address(), cur.Address(), 0, "emergency_freeze", "ADMIN_FREEZE", "VAULT_FROZEN", memo, "")
+	chain.Emit("VaultFrozen", "vault_id", vaultID, "owner", v.Owner.String(), "actor", caller.Address().String())
 }
 
 // UnfreezeVault clears a vault-level freeze (individually revoked mandates remain revoked).
@@ -290,8 +350,16 @@ func ExecuteSpend(cur realm, vaultID string, recipient address, amount int64, ac
 			return "DENY:INSUFFICIENT_VAULT_BALANCE"
 		}
 		v.Balance -= amount
-		v.TotalSpent += amount
-		m.TotalExecuted += amount
+		if nextSpent, ok := policy.SafeAddInt64(v.TotalSpent, amount); ok {
+			v.TotalSpent = nextSpent
+		} else {
+			v.TotalSpent = math.MaxInt64
+		}
+		if nextExec, ok := policy.SafeAddInt64(m.TotalExecuted, amount); ok {
+			m.TotalExecuted = nextExec
+		} else {
+			m.TotalExecuted = math.MaxInt64
+		}
 		m.TxCount++
 		m.Tracker.Record(h, amount, eff.WindowBlocks)
 		v.Mandates.Set(agent.String(), m)
@@ -304,6 +372,11 @@ func ExecuteSpend(cur realm, vaultID string, recipient address, amount int64, ac
 		return "ALLOW_INSTANT:" + receiptID
 
 	case policy.OutcomeEscalatePending:
+		if v.PendingCount >= MaxPendingEscalations {
+			appendAudit(v, h, agent, recipient, amount, tag, string(policy.OutcomeDeny), "QUEUE_FULL", memo, "")
+			chain.Emit("SpendDenied", "vault_id", vaultID, "agent", agent.String(), "reason", "QUEUE_FULL")
+			return "DENY:QUEUE_FULL"
+		}
 		esc := createEscalation(v, h, agent, recipient, amount, tag, memo, dec.ReasonCode, "", true)
 		appendAudit(v, h, agent, recipient, amount, tag, string(policy.OutcomeEscalatePending), dec.ReasonCode, memo+" [esc:"+esc.ID+"]", "")
 		chain.Emit("SpendEscalated", "vault_id", vaultID, "esc_id", esc.ID, "agent", agent.String(), "amount", strconv.FormatInt(amount, 10), "reason", dec.ReasonCode)
@@ -340,6 +413,9 @@ func ApproveEscalation(cur realm, vaultID, escID string) string {
 	}
 
 	h := runtime.ChainHeight()
+	if esc.ExpiresHeight > 0 && h > esc.ExpiresHeight {
+		panic(ErrEscalationExpired)
+	}
 	if m.Policy.ExpiryHeight > 0 && h > m.Policy.ExpiryHeight {
 		panic("mandate expired before approval")
 	}
@@ -360,12 +436,16 @@ func ApproveEscalation(cur realm, vaultID, escID string) string {
 	esc.Status = StatusApproved
 	esc.ResolvedHeight = h
 	esc.ResolutionNote = "approved by owner"
-	v.Escalations.Set(esc.ID, esc)
+	setEscalation(v, esc)
 	if v.PendingCount > 0 {
 		v.PendingCount--
 	}
 
-	m.TotalExecuted += esc.Amount
+	if nextExec, ok := policy.SafeAddInt64(m.TotalExecuted, esc.Amount); ok {
+		m.TotalExecuted = nextExec
+	} else {
+		m.TotalExecuted = math.MaxInt64
+	}
 	m.TxCount++
 	m.Tracker.Record(h, esc.Amount, m.Policy.WindowBlocks)
 	v.Mandates.Set(esc.Agent.String(), m)
@@ -373,7 +453,11 @@ func ApproveEscalation(cur realm, vaultID, escID string) string {
 	var receiptID string
 	if esc.IsVaultSpend {
 		v.Balance -= esc.Amount
-		v.TotalSpent += esc.Amount
+		if nextSpent, ok := policy.SafeAddInt64(v.TotalSpent, esc.Amount); ok {
+			v.TotalSpent = nextSpent
+		} else {
+			v.TotalSpent = math.MaxInt64
+		}
 		receiptID = appendAudit(v, h, caller.Address(), esc.Recipient, esc.Amount, esc.ActionTag, "APPROVED_EXECUTED", esc.ID, esc.Memo, esc.CallerRealm)
 
 		bnk := banker.NewBanker(banker.BankerTypeRealmSend, cur)
@@ -406,13 +490,69 @@ func RejectEscalation(cur realm, vaultID, escID, note string) {
 	esc.Status = StatusRejected
 	esc.ResolvedHeight = h
 	esc.ResolutionNote = cleanNote
-	v.Escalations.Set(esc.ID, esc)
+	setEscalation(v, esc)
 	if v.PendingCount > 0 {
 		v.PendingCount--
 	}
 
 	appendAudit(v, h, caller.Address(), esc.Recipient, esc.Amount, esc.ActionTag, "ESCALATION_REJECTED", esc.ID, cleanNote, esc.CallerRealm)
 	chain.Emit("EscalationRejected", "vault_id", vaultID, "esc_id", esc.ID)
+}
+
+// CancelEscalation lets the requesting agent or vault owner withdraw a pending
+// escalation, freeing queue capacity with zero coins moved.
+func CancelEscalation(cur realm, vaultID, escID string) {
+	caller := cur.Previous()
+	v := mustGetVault(vaultID)
+	esc := mustGetEscalation(v, escID)
+	if caller.Address() != esc.Agent && caller.Address() != v.Owner {
+		panic(ErrUnauthorized)
+	}
+	if esc.Status != StatusPending {
+		panic(ErrEscalationResolved)
+	}
+
+	h := runtime.ChainHeight()
+	note := "cancelled by agent"
+	if caller.Address() == v.Owner {
+		note = "cancelled by owner"
+	}
+	esc.Status = StatusCancelled
+	esc.ResolvedHeight = h
+	esc.ResolutionNote = note
+	setEscalation(v, esc)
+	if v.PendingCount > 0 {
+		v.PendingCount--
+	}
+
+	appendAudit(v, h, caller.Address(), esc.Recipient, esc.Amount, esc.ActionTag, "ESCALATION_CANCELLED", esc.ID, note, esc.CallerRealm)
+	chain.Emit("EscalationCancelled", "vault_id", vaultID, "esc_id", esc.ID, "actor", caller.Address().String())
+}
+
+// PruneExpiredEscalation allows any caller to mark an expired pending escalation
+// as EXPIRED, freeing vault queue capacity once its TTL height has passed.
+func PruneExpiredEscalation(cur realm, vaultID, escID string) {
+	caller := cur.Previous()
+	v := mustGetVault(vaultID)
+	esc := mustGetEscalation(v, escID)
+	if esc.Status != StatusPending {
+		panic(ErrEscalationResolved)
+	}
+	h := runtime.ChainHeight()
+	if esc.ExpiresHeight <= 0 || h <= esc.ExpiresHeight {
+		panic(ErrNotExpired)
+	}
+
+	esc.Status = StatusExpired
+	esc.ResolvedHeight = h
+	esc.ResolutionNote = "expired after block " + strconv.FormatInt(esc.ExpiresHeight, 10)
+	setEscalation(v, esc)
+	if v.PendingCount > 0 {
+		v.PendingCount--
+	}
+
+	appendAudit(v, h, caller.Address(), esc.Recipient, esc.Amount, esc.ActionTag, "ESCALATION_EXPIRED", esc.ID, esc.ResolutionNote, esc.CallerRealm)
+	chain.Emit("EscalationExpired", "vault_id", vaultID, "esc_id", esc.ID)
 }
 
 // AuthorizeAction is the cross-realm policy enforcement hook imported by
@@ -461,7 +601,11 @@ func AuthorizeAction(
 
 	switch dec.Outcome {
 	case policy.OutcomeAllowInstant:
-		m.TotalExecuted += amount
+		if nextExec, ok := policy.SafeAddInt64(m.TotalExecuted, amount); ok {
+			m.TotalExecuted = nextExec
+		} else {
+			m.TotalExecuted = math.MaxInt64
+		}
 		m.TxCount++
 		m.Tracker.Record(h, amount, eff.WindowBlocks)
 		v.Mandates.Set(agent.String(), m)
@@ -471,6 +615,11 @@ func AuthorizeAction(
 		return true, string(policy.OutcomeAllowInstant), receiptID
 
 	case policy.OutcomeEscalatePending:
+		if v.PendingCount >= MaxPendingEscalations {
+			appendAudit(v, h, agent, recipient, amount, tag, string(policy.OutcomeDeny), "QUEUE_FULL", memo, callerRealm)
+			chain.Emit("ActionDenied", "vault_id", vaultID, "caller_realm", callerRealm, "reason", "QUEUE_FULL")
+			return false, string(policy.OutcomeDeny), "QUEUE_FULL"
+		}
 		esc := createEscalation(v, h, agent, recipient, amount, tag, memo, dec.ReasonCode, callerRealm, false)
 		appendAudit(v, h, agent, recipient, amount, tag, string(policy.OutcomeEscalatePending), dec.ReasonCode, memo+" [esc:"+esc.ID+"]", callerRealm)
 		chain.Emit("ActionEscalated", "vault_id", vaultID, "caller_realm", callerRealm, "esc_id", esc.ID)
@@ -513,8 +662,31 @@ func getMandate(v *Vault, agent address) *AgentMandate {
 	return raw.(*AgentMandate)
 }
 
+func escTreeKey(escID string) (string, bool) {
+	if !strings.HasPrefix(escID, "e") {
+		return "", false
+	}
+	n, err := strconv.ParseUint(strings.TrimPrefix(escID, "e"), 10, 64)
+	if err != nil || n == 0 {
+		return "", false
+	}
+	return seqid.ID(n).String(), true
+}
+
+func setEscalation(v *Vault, esc *Escalation) {
+	key, ok := escTreeKey(esc.ID)
+	if !ok {
+		panic(ErrEscalationNotFound)
+	}
+	v.Escalations.Set(key, esc)
+}
+
 func mustGetEscalation(v *Vault, escID string) *Escalation {
-	raw := v.Escalations.Get(escID)
+	key, ok := escTreeKey(escID)
+	if !ok {
+		panic(ErrEscalationNotFound)
+	}
+	raw := v.Escalations.Get(key)
 	if raw == nil {
 		panic(ErrEscalationNotFound)
 	}
@@ -543,6 +715,14 @@ func createEscalation(
 ) *Escalation {
 	seq := v.EscSeq.Next()
 	escID := "e" + strconv.FormatUint(uint64(seq), 10)
+	expires := int64(0)
+	if v.EscalationTTLBlocks > 0 {
+		if sum, ok := policy.SafeAddInt64(height, v.EscalationTTLBlocks); ok {
+			expires = sum
+		} else {
+			expires = math.MaxInt64
+		}
+	}
 	esc := &Escalation{
 		ID:            escID,
 		VaultID:       v.ID,
@@ -556,8 +736,9 @@ func createEscalation(
 		IsVaultSpend:  isVaultSpend,
 		Status:        StatusPending,
 		CreatedHeight: height,
+		ExpiresHeight: expires,
 	}
-	v.Escalations.Set(escID, esc)
+	v.Escalations.Set(seq.String(), esc)
 	v.PendingCount++
 	totalEscalations++
 	return esc

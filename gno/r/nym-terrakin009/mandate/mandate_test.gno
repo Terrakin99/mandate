@@ -388,3 +388,200 @@ func TestQueriesAndRenderRoutes(cur realm, t *testing.T) {
 	rMiss := Render("vault/v999")
 	urequire.True(t, strings.Contains(rMiss, "Route Not Found"))
 }
+
+func TestWatchtowerGuardian_LeastPrivilegeFreezeOnly(cur realm, t *testing.T) {
+	resetRealmState()
+	owner := testutils.TestAddress("owner_guard")
+	guardian := testutils.TestAddress("guardian_watch")
+	agent := testutils.TestAddress("agent_guard")
+	dest := testutils.TestAddress("dest_guard")
+	stranger := testutils.TestAddress("stranger_guard")
+	realmAddr := cur.Address()
+
+	testing.SetRealm(testing.NewUserRealm(owner))
+	testing.SetOriginCaller(owner)
+	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 4_000_000)))
+	testing.SetHeight(600)
+	testing.IssueCoins(realmAddr, chain.NewCoins(chain.NewCoin("ugnot", 4_000_000)))
+	vid := CreateVault(cross(cur), "Guardian Vault")
+
+	testing.SetOriginSend(chain.Coins{})
+	testing.SetHeight(601)
+	IssueMandate(cross(cur), vid, agent, "Ops Bot", 200_000, 1_000_000, 100, 1_500_000, dest.String(), "ops_spend", true, 0)
+
+	// Non-owner cannot configure guardian
+	testing.SetRealm(testing.NewUserRealm(stranger))
+	testing.SetOriginCaller(stranger)
+	uassert.AbortsWithMessage(t, cur, ErrUnauthorized.Error(), func() {
+		SetGuardian(cross(cur), vid, guardian)
+	})
+
+	// Owner sets guardian
+	testing.SetRealm(testing.NewUserRealm(owner))
+	testing.SetOriginCaller(owner)
+	SetGuardian(cross(cur), vid, guardian)
+	uassert.Equal(t, guardian, mustGetVault(vid).Guardian)
+
+	// Agent creates an escalation before freeze
+	testing.SetRealm(testing.NewUserRealm(agent))
+	testing.SetOriginCaller(agent)
+	testing.SetHeight(602)
+	uassert.Equal(t, "ESCALATE_PENDING:e1", ExecuteSpend(cross(cur), vid, dest, 500_000, "ops_spend", "big spend"))
+
+	// Guardian CAN freeze in 1 tx
+	testing.SetRealm(testing.NewUserRealm(guardian))
+	testing.SetOriginCaller(guardian)
+	testing.SetHeight(603)
+	EmergencyFreeze(cross(cur), vid)
+	uassert.True(t, mustGetVault(vid).Frozen)
+
+	// Guardian CANNOT unfreeze, withdraw, approve, or change guardian
+	uassert.AbortsWithMessage(t, cur, ErrUnauthorized.Error(), func() {
+		UnfreezeVault(cross(cur), vid)
+	})
+	uassert.AbortsWithMessage(t, cur, ErrUnauthorized.Error(), func() {
+		Withdraw(cross(cur), vid, 100_000)
+	})
+	uassert.AbortsWithMessage(t, cur, ErrUnauthorized.Error(), func() {
+		ApproveEscalation(cross(cur), vid, "e1")
+	})
+	uassert.AbortsWithMessage(t, cur, ErrUnauthorized.Error(), func() {
+		SetGuardian(cross(cur), vid, stranger)
+	})
+
+	// Owner unfreezes and clears guardian
+	testing.SetRealm(testing.NewUserRealm(owner))
+	testing.SetOriginCaller(owner)
+	testing.SetHeight(604)
+	UnfreezeVault(cross(cur), vid)
+	SetGuardian(cross(cur), vid, "")
+	uassert.Equal(t, address(""), mustGetVault(vid).Guardian)
+
+	// Former guardian can no longer freeze
+	testing.SetRealm(testing.NewUserRealm(guardian))
+	testing.SetOriginCaller(guardian)
+	testing.SetHeight(605)
+	uassert.AbortsWithMessage(t, cur, ErrUnauthorized.Error(), func() {
+		EmergencyFreeze(cross(cur), vid)
+	})
+}
+
+func TestEscalationSafeguards_CancelExpiryAndQueueCap(cur realm, t *testing.T) {
+	resetRealmState()
+	owner := testutils.TestAddress("owner_q")
+	agent := testutils.TestAddress("agent_q")
+	dest := testutils.TestAddress("dest_q")
+	stranger := testutils.TestAddress("stranger_q")
+	realmAddr := cur.Address()
+
+	testing.SetRealm(testing.NewUserRealm(owner))
+	testing.SetOriginCaller(owner)
+	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 5_000_000)))
+	testing.SetHeight(700)
+	testing.IssueCoins(realmAddr, chain.NewCoins(chain.NewCoin("ugnot", 5_000_000)))
+	vid := CreateVault(cross(cur), "Queue Vault")
+
+	testing.SetOriginSend(chain.Coins{})
+	SetEscalationTTL(cross(cur), vid, 10)
+	IssueMandate(cross(cur), vid, agent, "Queue Agent", 100_000, 1_000_000, 100, 2_000_000, dest.String(), "ops_spend", true, 0)
+
+	// Create e1 at height 701 -> expires after height 711
+	testing.SetRealm(testing.NewUserRealm(agent))
+	testing.SetOriginCaller(agent)
+	testing.SetHeight(701)
+	uassert.Equal(t, "ESCALATE_PENDING:e1", ExecuteSpend(cross(cur), vid, dest, 300_000, "ops_spend", "expiring req"))
+
+	// Create e2 and let agent cancel it
+	uassert.Equal(t, "ESCALATE_PENDING:e2", ExecuteSpend(cross(cur), vid, dest, 300_000, "ops_spend", "cancel me"))
+
+	// Stranger cannot cancel e2
+	testing.SetRealm(testing.NewUserRealm(stranger))
+	testing.SetOriginCaller(stranger)
+	uassert.AbortsWithMessage(t, cur, ErrUnauthorized.Error(), func() {
+		CancelEscalation(cross(cur), vid, "e2")
+	})
+
+	// Agent cancels e2 -> pending count drops from 2 to 1
+	testing.SetRealm(testing.NewUserRealm(agent))
+	testing.SetOriginCaller(agent)
+	CancelEscalation(cross(cur), vid, "e2")
+	uassert.Equal(t, int64(1), mustGetVault(vid).PendingCount)
+
+	// Cannot prune e1 before expiry height 711
+	testing.SetRealm(testing.NewUserRealm(stranger))
+	testing.SetOriginCaller(stranger)
+	testing.SetHeight(710)
+	uassert.AbortsWithMessage(t, cur, ErrNotExpired.Error(), func() {
+		PruneExpiredEscalation(cross(cur), vid, "e1")
+	})
+
+	// After expiry (height 712), owner cannot approve e1; anyone can prune it
+	testing.SetRealm(testing.NewUserRealm(owner))
+	testing.SetOriginCaller(owner)
+	testing.SetHeight(712)
+	uassert.AbortsWithMessage(t, cur, ErrEscalationExpired.Error(), func() {
+		ApproveEscalation(cross(cur), vid, "e1")
+	})
+
+	testing.SetRealm(testing.NewUserRealm(stranger))
+	testing.SetOriginCaller(stranger)
+	PruneExpiredEscalation(cross(cur), vid, "e1")
+	uassert.Equal(t, int64(0), mustGetVault(vid).PendingCount)
+	uassert.Equal(t, StatusExpired, mustGetEscalation(mustGetVault(vid), "e1").Status)
+
+	// Fill queue to MaxPendingEscalations (25) -> 26th returns DENY:QUEUE_FULL
+	testing.SetRealm(testing.NewUserRealm(agent))
+	testing.SetOriginCaller(agent)
+	testing.SetHeight(720)
+	var lastEsc string
+	for i := 0; i < MaxPendingEscalations; i++ {
+		res := ExecuteSpend(cross(cur), vid, dest, 300_000, "ops_spend", "flood")
+		urequire.True(t, strings.HasPrefix(res, "ESCALATE_PENDING:"))
+		lastEsc = strings.TrimPrefix(res, "ESCALATE_PENDING:")
+	}
+	uassert.Equal(t, int64(MaxPendingEscalations), mustGetVault(vid).PendingCount)
+
+	// SimulateSpend and ExecuteSpend both report QUEUE_FULL
+	simFull := SimulateSpend(vid, agent, dest, 300_000, "ops_spend")
+	uassert.True(t, strings.Contains(simFull, `"reasonCode":"QUEUE_FULL"`))
+	uassert.Equal(t, "DENY:QUEUE_FULL", ExecuteSpend(cross(cur), vid, dest, 300_000, "ops_spend", "overflow"))
+
+	// Cancelling one frees a slot
+	CancelEscalation(cross(cur), vid, lastEsc)
+	resAfter := ExecuteSpend(cross(cur), vid, dest, 300_000, "ops_spend", "slot reopened")
+	uassert.True(t, strings.HasPrefix(resAfter, "ESCALATE_PENDING:"))
+
+	// Verify seqid numeric ordering in GetVaultJSON: e10 must appear BEFORE e9 (newest-first)
+	vj := GetVaultJSON(vid)
+	idx10 := strings.Index(vj, `"id":"e10"`)
+	idx9 := strings.Index(vj, `"id":"e9"`)
+	uassert.True(t, idx10 >= 0 && idx9 >= 0 && idx10 < idx9)
+}
+
+func TestWindowTrackerDisabled_DoesNotGrowState(cur realm, t *testing.T) {
+	resetRealmState()
+	owner := testutils.TestAddress("owner_nw")
+	agent := testutils.TestAddress("agent_nw")
+	dest := testutils.TestAddress("dest_nw")
+	realmAddr := cur.Address()
+
+	testing.SetRealm(testing.NewUserRealm(owner))
+	testing.SetOriginCaller(owner)
+	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 5_000_000)))
+	testing.SetHeight(800)
+	testing.IssueCoins(realmAddr, chain.NewCoins(chain.NewCoin("ugnot", 5_000_000)))
+	vid := CreateVault(cross(cur), "NoWindow Vault")
+
+	testing.SetOriginSend(chain.Coins{})
+	IssueMandate(cross(cur), vid, agent, "Flat Agent", 500_000, 1_000_000, 0, 0, dest.String(), "ops_spend", false, 0)
+
+	testing.SetRealm(testing.NewUserRealm(agent))
+	testing.SetOriginCaller(agent)
+	for i := 0; i < 5; i++ {
+		testing.SetHeight(801 + int64(i))
+		res := ExecuteSpend(cross(cur), vid, dest, 100_000, "ops_spend", "flat spend")
+		uassert.True(t, strings.HasPrefix(res, "ALLOW_INSTANT:"))
+	}
+	m := getMandate(mustGetVault(vid), agent)
+	uassert.Equal(t, 0, m.Tracker.EntriesCount())
+}

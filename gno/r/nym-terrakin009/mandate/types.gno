@@ -7,24 +7,36 @@ import (
 )
 
 const (
-	StatusPending  = "PENDING"
-	StatusApproved = "APPROVED"
-	StatusRejected = "REJECTED"
+	StatusPending   = "PENDING"
+	StatusApproved  = "APPROVED"
+	StatusRejected  = "REJECTED"
+	StatusCancelled = "CANCELLED"
+	StatusExpired   = "EXPIRED"
+
+	// MaxPendingEscalations bounds active pending escalations per vault to prevent
+	// unbounded state growth or queue flooding by a looping agent on mainnet.
+	MaxPendingEscalations = 25
+
+	// DefaultEscalationTTLBlocks sets the default expiry window for pending
+	// escalations (~24 hours at ~5s blocks). Owners may override via SetEscalationTTL.
+	DefaultEscalationTTLBlocks = 17280
 )
 
 // Vault holds custody of ugnot funds and governs all scoped agent mandates.
 type Vault struct {
-	ID             string
-	Label          string
-	Owner          address
-	Balance        int64
-	TotalDeposited int64
-	TotalSpent     int64
-	Frozen         bool
-	CreatedHeight  int64
+	ID                  string
+	Label               string
+	Owner               address
+	Guardian            address // Optional watchtower: may ONLY call EmergencyFreeze.
+	Balance             int64
+	TotalDeposited      int64
+	TotalSpent          int64
+	Frozen              bool
+	CreatedHeight       int64
+	EscalationTTLBlocks int64
 
 	Mandates     *avl.Tree // agentAddr.String() -> *AgentMandate
-	Escalations  *avl.Tree // escID -> *Escalation
+	Escalations  *avl.Tree // seqid.ID.String() -> *Escalation
 	AuditLog     *avl.Tree // seqid.ID.String() -> *AuditReceipt
 	EscSeq       seqid.ID
 	AuditSeq     seqid.ID
@@ -58,6 +70,7 @@ type Escalation struct {
 	IsVaultSpend   bool
 	Status         string
 	CreatedHeight  int64
+	ExpiresHeight  int64
 	ResolvedHeight int64
 	ResolutionNote string
 }

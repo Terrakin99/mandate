@@ -1,0 +1,31 @@
+﻿{
+    "chainId":  "gnoland-1",
+    "rpc":  "https://rpc.gno.land:443",
+    "gnoweb":  "https://gno.land",
+    "namespace":  "nym-terrakin009",
+    "owner":  "g1fmkr62s0wypgpn9fdztr6jtnl7rs2gwwdgqpfr",
+    "deployedAt":  "2026-12-15T20:52:59.0878081+07:00",
+    "txs":  [
+                {
+                    "output":  "OK!\nGAS WANTED: 50000000\nGAS USED:   31033309\nHEIGHT:     2304969\nSTORAGE DELTA:  2331 bytes\nSTORAGE FEE:    233100ugnot\nTOTAL TX COST:  533100ugnot\nEVENTS:     [{\"type\":\"Registered\",\"attrs\":[{\"key\":\"name\",\"value\":\"nym-terrakin009\"},{\"key\":\"address\",\"value\":\"g1fmkr62s0wypgpn9fdztr6jtnl7rs2gwwdgqpfr\"}],\"pkg_path\":\"gno.land/r/sys/users\"},{\"type\":\"Registration\",\"attrs\":[{\"key\":\"address\",\"value\":\"g1fmkr62s0wypgpn9fdztr6jtnl7rs2gwwdgqpfr\"},{\"key\":\"name\",\"value\":\"nym-terrakin009\"}],\"pkg_path\":\"gno.land/r/sys/namereg/v0\"},{\"bytes_delta\":3,\"fee_delta\":{\"denom\":\"ugnot\",\"amount\":300},\"pkg_path\":\"gno.land/r/sys/namereg/v0\"},{\"bytes_delta\":2328,\"fee_delta\":{\"denom\":\"ugnot\",\"amount\":232800},\"pkg_path\":\"gno.land/r/sys/users\"}]\nINFO:       \nTX HASH:    S+hsLRJDRt0H6z9DqM7stlZ3p4YaOf29mNNNsSESFiI=\n\nEnter password.",
+                    "step":  "namereg",
+                    "pkg":  "gno.land/r/sys/namereg/v0"
+                },
+                {
+                    "output":  "OK!\nGAS WANTED: 150000000\nGAS USED:   32281126\nHEIGHT:     2304972\nEVENTS:     []\nINFO:       \nTX HASH:    +CRXQoL13xwhZ00IzJ7wWo2WKC2lztOMbKzIj7AFjCE=\nPKGPATH:    gno.land/p/nym-terrakin009/policy\n\nEnter password.",
+                    "step":  "addpkg",
+                    "pkg":  "gno.land/p/nym-terrakin009/policy"
+                },
+                {
+                    "output":  "OK!\nGAS WANTED: 150000000\nGAS USED:   107394663\nHEIGHT:     2304975\nEVENTS:     []\nINFO:       \nTX HASH:    fvAMYPXcQ+K/efaazlQTLRK2rqWvMtarnIGxi5jGJnw=\nPKGPATH:    gno.land/r/nym-terrakin009/mandate\n\nEnter password.",
+                    "step":  "addpkg",
+                    "pkg":  "gno.land/r/nym-terrakin009/mandate"
+                },
+                {
+                    "output":  "OK!\nGAS WANTED: 150000000\nGAS USED:   16149565\nHEIGHT:     2304978\nEVENTS:     []\nINFO:       \nTX HASH:    shtF8vVm4r4HD+FMFQBDwFR5MOFvzsaIVX2d1pjSWI0=\nPKGPATH:    gno.land/r/nym-terrakin009/mandate_demo\n\nEnter password.",
+                    "step":  "addpkg",
+                    "pkg":  "gno.land/r/nym-terrakin009/mandate_demo"
+                }
+            ],
+    "balanceAfter":  "\"48566900ugnot\""
+}

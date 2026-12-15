@@ -25,18 +25,18 @@ const (
 
 // Machine-readable reason codes emitted on every Decision.
 const (
-	ReasonOK                  = "OK"
-	ReasonPolicyFrozen        = "POLICY_FROZEN"
-	ReasonExpired             = "POLICY_EXPIRED"
-	ReasonInvalidAmount       = "INVALID_AMOUNT"
-	ReasonInvalidRecipient    = "INVALID_RECIPIENT"
-	ReasonExceedsHardCap      = "EXCEEDS_HARD_CAP"
-	ReasonExceedsAutoApprove  = "EXCEEDS_AUTO_APPROVE"
-	ReasonWindowExceeded      = "WINDOW_BUDGET_EXCEEDED"
-	ReasonRecipientNotAllowed = "RECIPIENT_NOT_ALLOWED"
+	ReasonOK                   = "OK"
+	ReasonPolicyFrozen         = "POLICY_FROZEN"
+	ReasonExpired              = "POLICY_EXPIRED"
+	ReasonInvalidAmount        = "INVALID_AMOUNT"
+	ReasonInvalidRecipient     = "INVALID_RECIPIENT"
+	ReasonExceedsHardCap       = "EXCEEDS_HARD_CAP"
+	ReasonExceedsAutoApprove   = "EXCEEDS_AUTO_APPROVE"
+	ReasonWindowExceeded       = "WINDOW_BUDGET_EXCEEDED"
+	ReasonRecipientNotAllowed  = "RECIPIENT_NOT_ALLOWED"
 	ReasonNewRecipientEscalate = "NEW_RECIPIENT_ESCALATE"
-	ReasonActionNotAllowed    = "ACTION_NOT_ALLOWED"
-	ReasonOverflow            = "AMOUNT_OVERFLOW"
+	ReasonActionNotAllowed     = "ACTION_NOT_ALLOWED"
+	ReasonOverflow             = "AMOUNT_OVERFLOW"
 )
 
 // Policy defines deterministic guardrails for an agent mandate.
@@ -139,14 +139,18 @@ func (wt *WindowTracker) SpentInWindow(currentHeight, windowBlocks int64) (int64
 	return total, true
 }
 
-// Record prunes expired entries (if windowBlocks > 0) and appends a new spend entry.
+// Record prunes expired entries (when windowBlocks > 0) and appends a new spend entry.
+// When rolling windows are disabled (windowBlocks <= 0), it clears any stale entries
+// and returns immediately to prevent unbounded state growth.
 func (wt *WindowTracker) Record(height, amount, windowBlocks int64) {
 	if wt == nil || amount <= 0 {
 		return
 	}
-	if windowBlocks > 0 {
-		wt.Prune(height, windowBlocks)
+	if windowBlocks <= 0 {
+		wt.entries = nil
+		return
 	}
+	wt.Prune(height, windowBlocks)
 	wt.entries = append(wt.entries, WindowEntry{
 		Height: height,
 		Amount: amount,

@@ -44,6 +44,7 @@ func Render(path string) string {
 
 func renderHeader(active string, vaultID string) string {
 	rlmPath := strings.TrimPrefix(unsafe.CurrentRealm().PkgPath(), runtime.ChainDomain())
+	demoPath := rlmPath + "_demo"
 	var nav []string
 	nav = append(nav, md.Link("Overview", rlmPath))
 	if vaultID != "" {
@@ -53,7 +54,10 @@ func renderHeader(active string, vaultID string) string {
 			md.Link("Audit Ledger", rlmPath+":audit/"+vaultID),
 		)
 	}
-	nav = append(nav, md.Link("Integration Docs", rlmPath+":docs"))
+	nav = append(nav,
+		md.Link("Cross-Realm Bounty Demo", demoPath),
+		md.Link("Integration Docs", rlmPath+":docs"),
+	)
 
 	var sb strings.Builder
 	sb.WriteString(md.H1("Mandate — Agent Policy & Custody Protocol"))
@@ -84,7 +88,7 @@ func renderOverview() string {
 	sb.WriteString("\n")
 
 	createURL := txlink.NewLink("CreateVault").AddArgs("label", "Operations Treasury").SetSend("5000000ugnot").URL()
-	sb.WriteString(md.Paragraph(md.Link("+ Create Funded Vault (5 GNOT)", createURL) + " · " + md.Link("Read Cross-Realm Integration Docs", rlmPath+":docs")))
+	sb.WriteString(md.Paragraph(md.Link("+ Create Funded Vault (5 GNOT)", createURL) + " · " + md.Link("Try Cross-Realm Bounty Demo", rlmPath+"_demo") + " · " + md.Link("Read Integration Docs", rlmPath+":docs")))
 
 	sb.WriteString(md.H2("Custody Vaults"))
 	if len(vaultOrder) == 0 {
@@ -137,20 +141,31 @@ func renderVault(vaultID string) string {
 		statusBadge = "FROZEN — ALL AGENT SPENDS BLOCKED"
 	}
 
+	guardianDisplay := "Not set (owner-only freeze)"
+	if v.Guardian != "" {
+		guardianDisplay = "`" + v.Guardian.String() + "` (freeze-only watchtower)"
+	}
+	ttlDisplay := "No expiry"
+	if v.EscalationTTLBlocks > 0 {
+		ttlDisplay = ufmt.Sprintf("%d blocks", v.EscalationTTLBlocks)
+	}
+
 	sb.WriteString(md.H2(ufmt.Sprintf("Vault `%s` — %s", v.ID, safeMD(v.Label))))
 	sb.WriteString(md.BulletList([]string{
 		ufmt.Sprintf("**Status:** `%s`", statusBadge),
 		ufmt.Sprintf("**Owner:** `%s`", v.Owner.String()),
+		ufmt.Sprintf("**Watchtower Guardian:** %s", guardianDisplay),
 		ufmt.Sprintf("**Available Balance:** `%s` (`%d ugnot`)", policy.FormatUGNOT(v.Balance), v.Balance),
 		ufmt.Sprintf("**Total Deposited:** `%s`", policy.FormatUGNOT(v.TotalDeposited)),
 		ufmt.Sprintf("**Total Executed Spend:** `%s`", policy.FormatUGNOT(v.TotalSpent)),
-		ufmt.Sprintf("**Pending Escalations:** `%d` (%s)", v.PendingCount, md.Link("Open Queue", rlmPath+":queue/"+v.ID)),
+		ufmt.Sprintf("**Pending Escalations:** `%d / %d` (TTL: `%s`) — %s", v.PendingCount, MaxPendingEscalations, ttlDisplay, md.Link("Open Queue", rlmPath+":queue/"+v.ID)),
 	}))
 	sb.WriteString("\n")
 
 	// Owner control bar via txlink
 	depositURL := txlink.NewLink("Deposit").AddArgs("vaultID", v.ID).SetSend("1000000ugnot").URL()
 	issueURL := txlink.NewLink("IssueMandate").AddArgs("vaultID", v.ID).URL()
+	guardianURL := txlink.NewLink("SetGuardian").AddArgs("vaultID", v.ID).URL()
 	withdrawURL := txlink.NewLink("Withdraw").AddArgs("vaultID", v.ID).URL()
 	var toggleURL, toggleLabel string
 	if v.Frozen {
@@ -165,6 +180,7 @@ func renderVault(vaultID string) string {
 	sb.WriteString(md.BulletList([]string{
 		md.Link("Deposit +1 GNOT", depositURL),
 		md.Link("Issue / Update Agent Mandate", issueURL),
+		md.Link("Set / Clear Watchtower Guardian", guardianURL),
 		md.Link("Withdraw Funds", withdrawURL),
 		md.Link(toggleLabel, toggleURL),
 	}))
@@ -238,29 +254,44 @@ func renderQueue(vaultID string) string {
 		e := val.(*Escalation)
 		if e.Status == StatusPending {
 			pending = append(pending, e)
-		} else {
+		} else if len(resolved) < 50 {
 			resolved = append(resolved, e)
+		} else if int64(len(pending)) >= v.PendingCount {
+			return true
 		}
 		return false
 	})
 
-	sb.WriteString(md.H3(ufmt.Sprintf("Pending Review (%d)", len(pending))))
+	sb.WriteString(md.H3(ufmt.Sprintf("Pending Review (%d / %d max)", len(pending), MaxPendingEscalations)))
+	h := runtime.ChainHeight()
 	if len(pending) == 0 {
 		sb.WriteString(md.Blockquote("No pending escalations."))
 	} else {
-		sb.WriteString("| ID | Agent | Recipient | Amount | Tag | Reason | Source | Actions |\n")
-		sb.WriteString("|---|---|---|---|---|---|---|---|\n")
+		sb.WriteString("| ID | Agent | Recipient | Amount | Tag | Reason | Expires | Source | Actions |\n")
+		sb.WriteString("|---|---|---|---|---|---|---|---|---|\n")
 		for _, e := range pending {
 			appURL := txlink.NewLink("ApproveEscalation").AddArgs("vaultID", v.ID, "escID", e.ID).URL()
 			rejURL := txlink.NewLink("RejectEscalation").AddArgs("vaultID", v.ID, "escID", e.ID, "note", "declined by owner").URL()
+			canURL := txlink.NewLink("CancelEscalation").AddArgs("vaultID", v.ID, "escID", e.ID).URL()
 			src := "Direct"
 			if e.CallerRealm != "" {
 				src = "`" + e.CallerRealm + "`"
 			}
+			expStr := "None"
+			actions := md.Link("Approve", appURL) + " / " + md.Link("Reject", rejURL) + " / " + md.Link("Cancel", canURL)
+			if e.ExpiresHeight > 0 {
+				if h > e.ExpiresHeight {
+					expStr = ufmt.Sprintf("`#%d` (EXPIRED)", e.ExpiresHeight)
+					pruneURL := txlink.NewLink("PruneExpiredEscalation").AddArgs("vaultID", v.ID, "escID", e.ID).URL()
+					actions = md.Link("Prune Expired", pruneURL)
+				} else {
+					expStr = ufmt.Sprintf("`#%d`", e.ExpiresHeight)
+				}
+			}
 			sb.WriteString(ufmt.Sprintf(
-				"| `%s` | `%s` | `%s` | `%s` | `%s` | `%s` | %s | %s / %s |\n",
+				"| `%s` | `%s` | `%s` | `%s` | `%s` | `%s` | %s | %s | %s |\n",
 				e.ID, shortAddr(e.Agent), shortAddr(e.Recipient), policy.FormatUGNOT(e.Amount),
-				safeMD(e.ActionTag), e.ReasonCode, src, md.Link("Approve", appURL), md.Link("Reject", rejURL),
+				safeMD(e.ActionTag), e.ReasonCode, expStr, src, actions,
 			))
 		}
 	}
@@ -370,6 +401,8 @@ if !allowed {
 	sb.WriteString(md.BulletList([]string{
 		"**No Phantom Funding:** `CreateVault` and `Deposit` require `cur.Previous().IsUserCall()` before reading `unsafe.OriginSend()`.",
 		"**No Caller Spoofing:** `ExecuteSpend` derives the agent strictly from `cur.Previous().Address()`; `AuthorizeAction` verifies `agent == unsafe.OriginCaller()` or `caller.Address()`.",
+		"**Least-Privilege Watchtower Guardian:** An optional `Guardian` address may trigger `EmergencyFreeze` in 1 tx, but can never withdraw funds, unfreeze, approve escalations, or modify policies.",
+		"**Bounded Escalation Queue & TTL:** Active pending escalations are capped at `25` per vault (`DENY:QUEUE_FULL`) and expire after `EscalationTTLBlocks` (default `17280`), with permissionless `PruneExpiredEscalation` and agent/owner `CancelEscalation`.",
 		"**Tracker Preservation:** Updating a mandate via `IssueMandate` preserves the agent's `WindowTracker` so rolling spend cannot be reset.",
 		"**Checks-Effects-Interactions:** Vault balances and window trackers mutate before `banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(...)`.",
 		"**Owner Custody Escape Hatch:** `Withdraw` stays enabled even while a vault is frozen so owners can always recover funds.",

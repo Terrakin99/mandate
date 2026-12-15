@@ -1,4 +1,10 @@
 export const NETWORKS = {
+  mainnet: {
+    id: 'gnoland-1',
+    label: 'Gno.land Mainnet (gnoland-1)',
+    rpc: 'https://rpc.gno.land:443',
+    gnoweb: 'https://gno.land',
+  },
   onyx: {
     id: 'onyx-1',
     label: 'Onyx Testnet (onyx-1)',

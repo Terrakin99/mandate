@@ -11,8 +11,8 @@
 
 import process from 'node:process';
 
-export const DEFAULT_RPC = 'https://rpc.onyx.testnets.gno.land:443';
-export const DEFAULT_CHAIN_ID = 'onyx-1';
+export const DEFAULT_RPC = 'https://rpc.gno.land:443';
+export const DEFAULT_CHAIN_ID = 'gnoland-1';
 export const DEFAULT_REALM = 'gno.land/r/nym-terrakin009/mandate';
 
 export function parseArgs(argv) {
@@ -172,6 +172,31 @@ export function buildTxCommandFromAction(action, flags) {
         func: 'RejectEscalation',
         args: [flags.vault || 'v1', flags.esc || 'e1', flags.note || 'rejected'],
       });
+    case 'cancel':
+      return buildGnokeyCall({
+        ...common,
+        keyName: flags.key || 'terrakin-agent',
+        func: 'CancelEscalation',
+        args: [flags.vault || 'v1', flags.esc || 'e1'],
+      });
+    case 'prune-expired':
+      return buildGnokeyCall({
+        ...common,
+        func: 'PruneExpiredEscalation',
+        args: [flags.vault || 'v1', flags.esc || 'e1'],
+      });
+    case 'set-guardian':
+      return buildGnokeyCall({
+        ...common,
+        func: 'SetGuardian',
+        args: [flags.vault || 'v1', flags.guardian ?? ''],
+      });
+    case 'set-ttl':
+      return buildGnokeyCall({
+        ...common,
+        func: 'SetEscalationTTL',
+        args: [flags.vault || 'v1', String(flags.ttl ?? '17280')],
+      });
     case 'freeze':
       return buildGnokeyCall({
         ...common,
@@ -208,7 +233,7 @@ Usage:
   node mandate-cli.mjs overview [--rpc URL] [--realm PATH]
   node mandate-cli.mjs vault <vaultID> [--rpc URL] [--realm PATH]
   node mandate-cli.mjs simulate --vault <id> --agent <addr> --to <addr> --amount <ugnot> [--action <tag>]
-  node mandate-cli.mjs build-tx <create-vault|deposit|issue-mandate|execute-spend|approve|reject|freeze|unfreeze|withdraw> [flags]`);
+  node mandate-cli.mjs build-tx <create-vault|deposit|issue-mandate|execute-spend|approve|reject|cancel|prune-expired|set-guardian|set-ttl|freeze|unfreeze|withdraw> [flags]`);
     return;
   }
 

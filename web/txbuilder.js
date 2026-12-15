@@ -29,6 +29,13 @@ export const TX_METHODS = {
       { key: 'expiryHeight', label: 'Expiry block height (0 = none)', type: 'number', defaultValue: '0' },
     ],
   },
+  RevokeMandate: {
+    send: false,
+    fields: [
+      { key: 'vaultID', label: 'Vault ID', type: 'text', defaultValue: 'v1' },
+      { key: 'agent', label: 'Agent address to revoke', type: 'text', defaultValue: 'g1...' },
+    ],
+  },
   ExecuteSpend: {
     send: false,
     fields: [
@@ -52,6 +59,34 @@ export const TX_METHODS = {
       { key: 'vaultID', label: 'Vault ID', type: 'text', defaultValue: 'v1' },
       { key: 'escID', label: 'Escalation ID', type: 'text', defaultValue: 'e1' },
       { key: 'note', label: 'Rejection note', type: 'text', defaultValue: 'unverified recipient' },
+    ],
+  },
+  CancelEscalation: {
+    send: false,
+    fields: [
+      { key: 'vaultID', label: 'Vault ID', type: 'text', defaultValue: 'v1' },
+      { key: 'escID', label: 'Escalation ID', type: 'text', defaultValue: 'e1' },
+    ],
+  },
+  PruneExpiredEscalation: {
+    send: false,
+    fields: [
+      { key: 'vaultID', label: 'Vault ID', type: 'text', defaultValue: 'v1' },
+      { key: 'escID', label: 'Escalation ID', type: 'text', defaultValue: 'e1' },
+    ],
+  },
+  SetGuardian: {
+    send: false,
+    fields: [
+      { key: 'vaultID', label: 'Vault ID', type: 'text', defaultValue: 'v1' },
+      { key: 'guardian', label: 'Watchtower guardian address (blank to clear)', type: 'text', defaultValue: '' },
+    ],
+  },
+  SetEscalationTTL: {
+    send: false,
+    fields: [
+      { key: 'vaultID', label: 'Vault ID', type: 'text', defaultValue: 'v1' },
+      { key: 'ttlBlocks', label: 'Escalation TTL (blocks; 0 = no expiry)', type: 'number', defaultValue: '17280' },
     ],
   },
   EmergencyFreeze: {

@@ -38,6 +38,7 @@ func SimulateSpend(vaultID string, agent address, recipient address, amount int6
 	})
 
 	insufficient := dec.Outcome == policy.OutcomeAllowInstant && v.Balance < amount
+	queueFull := dec.Outcome == policy.OutcomeEscalatePending && v.PendingCount >= MaxPendingEscalations
 	outcome := string(dec.Outcome)
 	code := dec.ReasonCode
 	reason := dec.Reason
@@ -45,6 +46,10 @@ func SimulateSpend(vaultID string, agent address, recipient address, amount int6
 		outcome = string(policy.OutcomeDeny)
 		code = "INSUFFICIENT_VAULT_BALANCE"
 		reason = "vault balance is lower than requested amount"
+	} else if queueFull {
+		outcome = string(policy.OutcomeDeny)
+		code = "QUEUE_FULL"
+		reason = "vault pending escalation queue reached capacity"
 	}
 
 	return `{"ok":` + boolJSON(outcome == string(policy.OutcomeAllowInstant)) +
@@ -94,6 +99,8 @@ func GetOverviewJSON() string {
 		sb.WriteString(jsonStr(v.Label))
 		sb.WriteString(`,"owner":`)
 		sb.WriteString(jsonStr(v.Owner.String()))
+		sb.WriteString(`,"guardian":`)
+		sb.WriteString(jsonStr(v.Guardian.String()))
 		sb.WriteString(`,"balance":`)
 		sb.WriteString(strconv.FormatInt(v.Balance, 10))
 		sb.WriteString(`,"totalDeposited":`)
@@ -130,6 +137,8 @@ func GetVaultJSON(vaultID string) string {
 	sb.WriteString(jsonStr(v.Label))
 	sb.WriteString(`,"owner":`)
 	sb.WriteString(jsonStr(v.Owner.String()))
+	sb.WriteString(`,"guardian":`)
+	sb.WriteString(jsonStr(v.Guardian.String()))
 	sb.WriteString(`,"balance":`)
 	sb.WriteString(strconv.FormatInt(v.Balance, 10))
 	sb.WriteString(`,"totalDeposited":`)
@@ -144,6 +153,10 @@ func GetVaultJSON(vaultID string) string {
 	sb.WriteString(strconv.FormatInt(h, 10))
 	sb.WriteString(`,"pendingCount":`)
 	sb.WriteString(strconv.FormatInt(v.PendingCount, 10))
+	sb.WriteString(`,"maxPendingEscalations":`)
+	sb.WriteString(strconv.Itoa(MaxPendingEscalations))
+	sb.WriteString(`,"escalationTTLBlocks":`)
+	sb.WriteString(strconv.FormatInt(v.EscalationTTLBlocks, 10))
 
 	// Mandates
 	sb.WriteString(`,"mandates":[`)
@@ -204,11 +217,21 @@ func GetVaultJSON(vaultID string) string {
 	})
 	sb.WriteString(`]`)
 
-	// Escalations (newest first)
+	// Escalations (newest first, bounded: all pending + up to 50 latest resolved)
 	sb.WriteString(`,"escalations":[`)
 	eFirst := true
+	resolvedCount := 0
+	pendingSeen := int64(0)
 	v.Escalations.ReverseIterate("", "", func(_ string, val any) bool {
 		e := val.(*Escalation)
+		if e.Status == StatusPending {
+			pendingSeen++
+		} else {
+			if resolvedCount >= 50 {
+				return pendingSeen >= v.PendingCount
+			}
+			resolvedCount++
+		}
 		if !eFirst {
 			sb.WriteString(",")
 		}
@@ -235,6 +258,10 @@ func GetVaultJSON(vaultID string) string {
 		sb.WriteString(jsonStr(e.Status))
 		sb.WriteString(`,"createdHeight":`)
 		sb.WriteString(strconv.FormatInt(e.CreatedHeight, 10))
+		sb.WriteString(`,"expiresHeight":`)
+		sb.WriteString(strconv.FormatInt(e.ExpiresHeight, 10))
+		sb.WriteString(`,"expired":`)
+		sb.WriteString(boolJSON(e.Status == StatusPending && e.ExpiresHeight > 0 && h > e.ExpiresHeight))
 		sb.WriteString(`,"resolvedHeight":`)
 		sb.WriteString(strconv.FormatInt(e.ResolvedHeight, 10))
 		sb.WriteString(`,"resolutionNote":`)

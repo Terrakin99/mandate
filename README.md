@@ -135,6 +135,11 @@ npx --yes serve web -l 4173
   - `gno.land/p/nym-terrakin009/policy`: `+CRXQoL13xwhZ00IzJ7wWo2WKC2lztOMbKzIj7AFjCE=` (height `2304972`)
   - `gno.land/r/nym-terrakin009/mandate`: `fvAMYPXcQ+K/efaazlQTLRK2rqWvMtarnIGxi5jGJnw=` (height `2304975`)
   - `gno.land/r/nym-terrakin009/mandate_demo`: `shtF8vVm4r4HD+FMFQBDwFR5MOFvzsaIVX2d1pjSWI0=` (height `2304978`)
+- **Live seeded demo state ([`deployments/gnoland-1-seed.json`](./deployments/gnoland-1-seed.json), 15 transactions, heights `2314196`-`2314222`):**
+  - Vault `v1` (`CreateVault`): `rR0+k1UC/N4fPdgHT6Mx0RQQysVmMeYfrVQ0jXDIO9M=` (height `2314196`)
+  - Watchtower Guardian (`SetGuardian`): `JrfzbcaLImyqANFGfCZ6WubdFCnR6F3LKhJhhN/lVQs=` (height `2314198`)
+  - Guardian Freeze -> Blocked Spend -> Owner Unfreeze: `SImJW2CnzsS1+4DgqhctG6lsaIBP3a53mNqjJA+ObKA=` / `PIW15/4JQnRs/H2QT9pDTm8zBytaw6ArzrjkK5b3kOU=` / `LOMYcLsEqEorZouO8ak1MWoCq+sD03+Ro0H/nsILpkA=`
+  - Cross-realm `mandate_demo.DisburseBounty` (`b1`, receipt `a14`): `pB/c0as27CzCqecg2+37RIPodQsvSO05iJVGIeqW8J4=` (height `2314222`)
 
 ### Prior Testnet Manifest (`onyx-1`)
 

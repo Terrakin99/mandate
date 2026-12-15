@@ -22,6 +22,7 @@
         <label class="ctrl-group">
           <span class="ctrl-label">Network</span>
           <select id="networkSelect" aria-label="Network RPC">
+            <option value="mainnet" selected>Gno.land Mainnet (gnoland-1)</option>
             <option value="onyx">Onyx Testnet (onyx-1)</option>
             <option value="local">Local gnodev (127.0.0.1:26657)</option>
           </select>
@@ -48,9 +49,11 @@
       <div class="status-right mono">
         <span id="blockHeight">Block #—</span>
         <span class="sep">·</span>
-        <span id="chainIdTag">onyx-1</span>
+        <span id="chainIdTag">gnoland-1</span>
         <span class="sep">·</span>
-        <a id="gnowebLink" href="https://onyx.testnets.gno.land/r/nym-terrakin009/mandate" target="_blank" rel="noopener">Open in gnoweb</a>
+        <a id="gnowebLink" href="https://gno.land/r/nym-terrakin009/mandate" target="_blank" rel="noopener">Open in gnoweb</a>
+        <span class="sep">·</span>
+        <a id="demoGnowebLink" href="https://gno.land/r/nym-terrakin009/mandate_demo" target="_blank" rel="noopener">Bounty demo</a>
       </div>
     </section>
 
@@ -94,9 +97,11 @@
           <span id="vaultStatusBadge" class="badge badge-ok">ACTIVE</span>
         </div>
         <div class="vault-bar-meta mono">
-          <span id="vaultBalanceText">Balance: —</span>
+          <span id="vaultBalanceText">Balance: --</span>
           <span class="sep">·</span>
-          <span id="vaultOwnerText">Owner: —</span>
+          <span id="vaultOwnerText">Owner: --</span>
+          <span class="sep">·</span>
+          <span id="vaultGuardianText">Guardian: --</span>
         </div>
         <div class="vault-bar-actions">
           <button id="freezeQuickBtn" class="btn btn-danger-outline" type="button">Emergency freeze</button>
@@ -131,8 +136,12 @@
               <option value="ESCALATE_PENDING">ESCALATE_PENDING</option>
               <option value="DENY">DENY</option>
               <option value="APPROVED_EXECUTED">APPROVED_EXECUTED</option>
+              <option value="APPROVED_AUTH">APPROVED_AUTH</option>
               <option value="ESCALATION_REJECTED">ESCALATION_REJECTED</option>
+              <option value="ESCALATION_CANCELLED">ESCALATION_CANCELLED</option>
+              <option value="ESCALATION_EXPIRED">ESCALATION_EXPIRED</option>
               <option value="ADMIN_FREEZE">ADMIN_FREEZE</option>
+              <option value="ADMIN_OK">ADMIN_OK</option>
             </select>
           </div>
         </div>
@@ -224,9 +233,14 @@
               <option value="CreateVault">CreateVault(label)</option>
               <option value="Deposit">Deposit(vaultID)</option>
               <option value="IssueMandate">IssueMandate(...)</option>
+              <option value="RevokeMandate">RevokeMandate(vaultID, agent)</option>
               <option value="ExecuteSpend">ExecuteSpend(vaultID, recipient, amount, actionTag, memo)</option>
               <option value="ApproveEscalation">ApproveEscalation(vaultID, escID)</option>
               <option value="RejectEscalation">RejectEscalation(vaultID, escID, note)</option>
+              <option value="CancelEscalation">CancelEscalation(vaultID, escID)</option>
+              <option value="PruneExpiredEscalation">PruneExpiredEscalation(vaultID, escID)</option>
+              <option value="SetGuardian">SetGuardian(vaultID, guardian)</option>
+              <option value="SetEscalationTTL">SetEscalationTTL(vaultID, ttlBlocks)</option>
               <option value="EmergencyFreeze">EmergencyFreeze(vaultID)</option>
               <option value="UnfreezeVault">UnfreezeVault(vaultID)</option>
               <option value="Withdraw">Withdraw(vaultID, amount)</option>

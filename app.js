@@ -111,7 +111,7 @@ const SAMPLE_VAULT = {
 };
 
 const state = {
-  networkKey: 'onyx',
+  networkKey: 'mainnet',
   realmPath: 'gno.land/r/nym-terrakin009/mandate',
   selectedVaultId: 'v1',
   adenaAddress: '',
@@ -141,7 +141,7 @@ function outcomeBadgeClass(outcome) {
   if (outcome === 'ESCALATE_PENDING' || outcome === 'PENDING') {
     return 'badge-warn';
   }
-  if (outcome === 'DENY' || outcome === 'ADMIN_FREEZE' || outcome === 'FROZEN' || outcome === 'REJECTED' || outcome === 'ESCALATION_REJECTED') {
+  if (outcome === 'DENY' || outcome === 'ADMIN_FREEZE' || outcome === 'FROZEN' || outcome === 'REJECTED' || outcome === 'ESCALATION_REJECTED' || outcome === 'EXPIRED' || outcome === 'ESCALATION_EXPIRED') {
     return 'badge-danger';
   }
   return 'badge-neutral';
@@ -162,7 +162,10 @@ async function syncChain() {
   const net = currentNet();
   state.realmPath = el('realmInput').value.trim() || 'gno.land/r/nym-terrakin009/mandate';
   el('chainIdTag').textContent = net.id;
-  el('gnowebLink').href = `${net.gnoweb}/${state.realmPath.replace(/^gno\.land\//, '')}`;
+  const relPath = state.realmPath.replace(/^gno\.land\//, '');
+  el('gnowebLink').href = `${net.gnoweb}/${relPath}`;
+  const demoEl = el('demoGnowebLink');
+  if (demoEl) demoEl.href = `${net.gnoweb}/${relPath}_demo`;
   el('connDot').className = 'dot dot-warn';
   el('connText').textContent = `Querying ${net.rpc}...`;
   el('sampleBadge').classList.add('hidden');
@@ -184,7 +187,7 @@ async function syncChain() {
       if (!overview.vaults.some((v) => v.id === state.selectedVaultId)) {
         state.selectedVaultId = overview.vaults[0].id;
       }
-      const vaultRaw = await abciQEval(net.rpc, state.realmPath, `GetVaultJSON("${state.selectedVaultId}")`);
+      const vaultRaw = await abciQEval(net.rpc, state.realmPath, `GetVaultJSON(${JSON.stringify(state.selectedVaultId)})`);
       state.vault = JSON.parse(vaultRaw);
     } else {
       state.vault = null;
@@ -250,6 +253,7 @@ function renderDashboard() {
     el('vaultStatusBadge').className = 'badge badge-neutral';
     el('vaultBalanceText').textContent = 'Balance: —';
     el('vaultOwnerText').textContent = 'Owner: —';
+    if (el('vaultGuardianText')) el('vaultGuardianText').textContent = 'Guardian: —';
     el('mandatesList').innerHTML = '<div class="muted">Create a vault in Transaction Builder to begin.</div>';
     el('escalationsList').innerHTML = '<div class="muted">No escalations.</div>';
     el('auditTableBody').innerHTML = '';
@@ -260,6 +264,9 @@ function renderDashboard() {
   el('vaultStatusBadge').className = `badge ${v.frozen ? 'badge-danger' : 'badge-ok'}`;
   el('vaultBalanceText').textContent = `Balance: ${formatUGNOT(v.balance)}`;
   el('vaultOwnerText').textContent = `Owner: ${shortAddr(v.owner)}`;
+  if (el('vaultGuardianText')) {
+    el('vaultGuardianText').textContent = `Guardian: ${v.guardian ? shortAddr(v.guardian) : 'None'}`;
+  }
   el('freezeQuickBtn').textContent = v.frozen ? 'Unfreeze vault' : 'Emergency freeze';
 
   // Populate simulator defaults from first mandate if empty
@@ -286,8 +293,9 @@ function renderMandates(v) {
 
   list.innerHTML = mandates.map((m) => {
     const pct = m.windowBudget > 0 ? Math.min(100, Math.round((m.windowUsed / m.windowBudget) * 100)) : 0;
-    const status = m.revoked ? 'REVOKED' : v.frozen ? 'PAUSED' : 'ACTIVE';
-    const badgeCls = m.revoked || v.frozen ? 'badge-danger' : 'badge-ok';
+    const isExpired = m.expiryHeight > 0 && v.height > m.expiryHeight;
+    const status = m.revoked ? 'REVOKED' : isExpired ? 'EXPIRED' : v.frozen ? 'PAUSED' : 'ACTIVE';
+    const badgeCls = m.revoked || isExpired || v.frozen ? 'badge-danger' : 'badge-ok';
     return `
       <div class="item-box">
         <div class="item-top">
@@ -322,22 +330,30 @@ function renderEscalations(v) {
   }
 
   list.innerHTML = escs.map((e) => {
+    const isExpired = e.status === 'PENDING' && Boolean(e.expired);
     const actionsHTML = e.status === 'PENDING'
-      ? `<div class="btn-row" style="margin-top:0.5rem">
-           <button class="btn btn-primary btn-sm" data-esc-act="ApproveEscalation" data-esc-id="${escapeHTML(e.id)}">Approve</button>
-           <button class="btn btn-danger-outline btn-sm" data-esc-act="RejectEscalation" data-esc-id="${escapeHTML(e.id)}">Reject</button>
-         </div>`
+      ? (isExpired
+        ? `<div class="btn-row" style="margin-top:0.5rem">
+             <button class="btn btn-danger-outline btn-sm" data-esc-act="PruneExpiredEscalation" data-esc-id="${escapeHTML(e.id)}">Prune expired</button>
+           </div>`
+        : `<div class="btn-row" style="margin-top:0.5rem">
+             <button class="btn btn-primary btn-sm" data-esc-act="ApproveEscalation" data-esc-id="${escapeHTML(e.id)}">Approve</button>
+             <button class="btn btn-danger-outline btn-sm" data-esc-act="RejectEscalation" data-esc-id="${escapeHTML(e.id)}">Reject</button>
+             <button class="btn btn-ghost btn-sm" data-esc-act="CancelEscalation" data-esc-id="${escapeHTML(e.id)}">Cancel</button>
+           </div>`)
       : '';
+    const displayStatus = isExpired ? 'EXPIRED' : e.status;
     return `
       <div class="item-box">
         <div class="item-top">
           <span class="mono"><strong>${escapeHTML(e.id)}</strong> · ${formatUGNOT(e.amount)}</span>
-          <span class="badge ${outcomeBadgeClass(e.status)}">${escapeHTML(e.status)}</span>
+          <span class="badge ${outcomeBadgeClass(displayStatus)}">${escapeHTML(displayStatus)}</span>
         </div>
         <div class="item-meta mono">
           <span>Agent: ${escapeHTML(shortAddr(e.agent))}</span>
           <span>To: ${escapeHTML(shortAddr(e.recipient))}</span>
           <span>Reason: ${escapeHTML(e.reasonCode)}</span>
+          ${e.expiresHeight ? `<span>TTL: #${escapeHTML(e.expiresHeight)}</span>` : ''}
         </div>
         <div class="item-meta" style="margin-top:0.25rem">
           <span>${escapeHTML(e.memo || '—')}</span>
@@ -616,10 +632,15 @@ function init() {
 
   el('vaultSelect').addEventListener('change', async (e) => {
     state.selectedVaultId = e.target.value;
+    if (el('simVaultId') && state.selectedVaultId) el('simVaultId').value = state.selectedVaultId;
     if (!state.isSample && state.selectedVaultId) {
-      const vaultRaw = await abciQEval(currentNet().rpc, state.realmPath, `GetVaultJSON("${state.selectedVaultId}")`);
-      state.vault = JSON.parse(vaultRaw);
-      renderDashboard();
+      try {
+        const vaultRaw = await abciQEval(currentNet().rpc, state.realmPath, `GetVaultJSON(${JSON.stringify(state.selectedVaultId)})`);
+        state.vault = JSON.parse(vaultRaw);
+        renderDashboard();
+      } catch (err) {
+        setBanner(`Failed to load vault "${state.selectedVaultId}": ${err.message}`);
+      }
     }
   });
 
